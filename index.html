@@ -1,9 +1,10 @@
 <!DOCTYPE html>
+<!-- Ben Seer™ — BZF™ card game. © 2026 Ruben Zurita Ojeda. All rights reserved. -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ben Wizard</title>
+<title>Ben Seer</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -31,6 +32,8 @@
   --clovers: #1a7a3a;
   --moon: #5040a0;
   --sun: #a05008;
+  --crown: #111111;
+  --pawn: #7a7a7a;
 
   --card-w: 62px;
   --card-h: 92px;
@@ -193,7 +196,7 @@ button.secondary { background: var(--surface2); color: var(--text); border-color
 
 <script>
 // ============================================================
-// BenWizard — v0.1 core engine
+// BenSeer — v0.1 core engine
 // TD = Wizard (always wins, first Wizard played wins trick)
 // TC = Jester (always loses; if all cards in trick are Jesters, first Jester wins)
 // ============================================================
@@ -206,18 +209,45 @@ const SUIT_DEFS = [
   { name:'Clovers',  icon:'♣', color:'var(--clovers)' },
   { name:'Moon',     icon:'☾', color:'var(--moon)' },
   { name:'Sun',      icon:'☀', color:'var(--sun)' },
+  { name:'Crown',    icon:'♚', color:'var(--crown)' },
+  { name:'Pawn',     icon:'♟', color:'var(--pawn)' },
 ];
 
+// Suits in play by player count: 3-4P = 4 suits, 5-6P = 6 suits, 7-10P = 8 suits.
+const SUITS_BY_TIER = {
+  4: ['Hearts','Swords','Clovers','Sun'],
+  6: ['Hearts','Swords','Diamonds','Clovers','Moon','Sun'],
+  8: ['Hearts','Swords','Diamonds','Clovers','Moon','Sun','Crown','Pawn'],
+};
+function suitTier(n) { return n <= 4 ? 4 : (n <= 6 ? 6 : 8); }
+function activeSuitDefs(n) {
+  const names = SUITS_BY_TIER[suitTier(n)];
+  return SUIT_DEFS.filter(s => names.includes(s.name));
+}
+
+// "No Duplicates" toggles (setup screen). When ON for a rank, only ONE copy per suit is used.
+const DUP_RANKS = [
+  { rank:1,  label:'Aces' }, { rank:2, label:'2s' }, { rank:5, label:'5s' },
+  { rank:8,  label:'8s' },   { rank:9, label:'9s' }, { rank:11, label:'Pages (11s)' },
+];
+function rankCount(r, noDup) { return (noDup && noDup[r.rank]) ? 1 : r.count; }
+function deckSizeFor(n, noDup) {
+  const suits = suitTier(n);
+  const perSuit = RANKS.reduce((t, r) => t + rankCount(r, noDup), 0);
+  return suits * (perSuit + 2); // +1 Seer +1 Jester per suit
+}
+function maxHandFor(n, noDup) { return Math.min(21, Math.floor(deckSizeFor(n, noDup) / n)); }
+
 const RANKS = [
-  { rank:1,  name:'Ace',    face:'A',  count:1, cat:'Star',    iVP:10, eVP:0,  pen:0  },
-  { rank:2,  name:'2',      face:'2',  count:1, cat:'Star',    iVP:5,  eVP:5,  pen:0,  dualVP:true },
-  { rank:3,  name:'3',      face:'3',  count:1, cat:'Arrow',   iVP:0,  eVP:5,  pen:0  },
+  { rank:1,  name:'Ace',    face:'A',  count:3, cat:'Star',    iVP:10, eVP:0,  pen:0  },
+  { rank:2,  name:'2',      face:'2',  count:3, cat:'StarArrow', iVP:0,  eVP:5,  arrowVP:5, pen:0, dualVP:true },
+  { rank:3,  name:'3',      face:'3',  count:1, cat:'Neutral', iVP:0,  eVP:0,  pen:0  },
   { rank:4,  name:'4',      face:'4',  count:1, cat:'Neutral', iVP:0,  eVP:0,  pen:0  },
-  { rank:5,  name:'5',      face:'5',  count:3, cat:'Arrow',   iVP:0,  eVP:10, pen:0 },
+  { rank:5,  name:'5',      face:'5',  count:3, cat:'Arrow',   iVP:0,  eVP:5,  pen:0  },
   { rank:6,  name:'6',      face:'6',  count:1, cat:'Neutral', iVP:0,  eVP:0,  pen:0  },
   { rank:7,  name:'7',      face:'7',  count:1, cat:'Skull',   iVP:0,  eVP:-5, pen:-5 },
   { rank:8,  name:'8',      face:'8',  count:3, cat:'Arrow',   iVP:0,  eVP:5,  pen:0  },
-  { rank:9,  name:'9',      face:'9',  count:1, cat:'StarSkull', iVP:0,  eVP:5,  skullVP:-5, pen:0, dualVP:true },
+  { rank:9,  name:'9',      face:'9',  count:2, cat:'StarSkull', iVP:0,  eVP:5,  skullVP:-5, pen:0, dualVP:true },
   { rank:10, name:'10',     face:'10', count:1, cat:'Neutral', iVP:0,  eVP:0,  pen:0  },
   { rank:11, name:'Page',   face:'Pg', count:2, cat:'Star',    iVP:5,  eVP:0,  pen:0  },
   { rank:12, name:'Knight', face:'Kn', count:1, cat:'Skull',   iVP:0,  eVP:-10, pen:-5 },
@@ -227,38 +257,31 @@ const RANKS = [
 
 // Deck/round scaling per player count (agreed table)
 const PLAYER_CONFIG = {
-  3:  { suits:3, TD:3, TC:3, start:10, max:21 },
-  4:  { suits:4, TD:4, TC:4, start:10, max:21 },
-  5:  { suits:5, TD:5, TC:5, start:10, max:21 },
-  6:  { suits:6, TD:6, TC:6, start:10, max:21 },
-  7:  { suits:6, TD:6, TC:6, start:5,  max:18 },
-  8:  { suits:6, TD:6, TC:6, start:5,  max:15 },
-  9:  { suits:6, TD:6, TC:6, start:5,  max:14 },
-  10: { suits:6, TD:6, TC:6, start:5,  max:12 },
+  3:  { start:10 }, 4:  { start:10 }, 5:  { start:10 }, 6:  { start:10 },
+  7:  { start:5 },  8:  { start:5 },  9:  { start:5 },  10: { start:5 },
 };
 
 // Solo count by player count (BenRummy precedent)
 
 // ---------- Deck builder ----------
-function buildDeck(numPlayers) {
-  const cfg = PLAYER_CONFIG[numPlayers];
-  const suits = SUIT_DEFS.slice(0, cfg.suits);
+function buildDeck(numPlayers, noDup) {
+  const suits = activeSuitDefs(numPlayers);
   const deck = [];
   let uid = 0;
   suits.forEach((suit, si) => {
     RANKS.forEach(r => {
-      for (let c = 0; c < r.count; c++) {
+      for (let c = 0; c < rankCount(r, noDup); c++) {
         deck.push({
           id: 'c' + (uid++), type:'suit', suit: suit.name, suitIcon: suit.icon, suitColor: suit.color,
-          rank: r.rank, face: r.face, cat: r.cat, iVP: r.iVP, eVP: r.eVP, skullVP: r.skullVP || 0, pen: r.pen, dualVP: !!r.dualVP,
+          rank: r.rank, face: r.face, cat: r.cat, iVP: r.iVP, eVP: r.eVP, skullVP: r.skullVP || 0, arrowVP: r.arrowVP || 0, pen: r.pen, dualVP: !!r.dualVP,
         });
       }
     });
   });
-  for (let i = 0; i < cfg.TD; i++) {
-    deck.push({ id:'wiz'+i, type:'wizard', face:'Wizard', cat:'Arrow', iVP:0, eVP:5, pen:0 });
+  for (let i = 0; i < suits.length; i++) {
+    deck.push({ id:'wiz'+i, type:'wizard', face:'Seer', cat:'Arrow', iVP:0, eVP:5, pen:0 });
   }
-  for (let i = 0; i < cfg.TC; i++) {
+  for (let i = 0; i < suits.length; i++) {
     deck.push({ id:'jes'+i, type:'jester', face:'Jester', cat:'StarSkull', iVP:0, eVP:5, skullVP:-5, pen:0, dualVP:true });
   }
   return shuffle(deck);
@@ -296,7 +319,7 @@ const MA_CARDS = [
 
 function buildMADeck(numPlayers) {
   const cfg = PLAYER_CONFIG[numPlayers];
-  const activeSuits = new Set(SUIT_DEFS.slice(0, cfg.suits).map(s => s.name));
+  const activeSuits = new Set(activeSuitDefs(numPlayers).map(s => s.name));
   const deck = [];
   let uid = 0;
   MA_CARDS.forEach(def => {
@@ -349,10 +372,47 @@ function sortedHandFor(hand) {
   });
 }
 
+
+// ---------- In-game menu (restart / back to start screen) ----------
+let GAME_GEN = 0; // bumped whenever a game is abandoned so stale timers do nothing
+function gameTimeout(fn, ms) { const g = GAME_GEN; return setTimeout(() => { if (g === GAME_GEN) fn(); }, ms); }
+function closeMenu() { const m = document.getElementById('gameMenu'); if (m) m.remove(); }
+function openMenu() {
+  closeMenu();
+  const d = document.createElement('div');
+  d.id = 'gameMenu';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  d.innerHTML = `<div class="panel" style="max-width:340px;width:100%;text-align:center;margin:0;">
+    <h3 style="margin-top:0;">Menu</h3>
+    <div id="menuBody">
+      <div class="btn-row" style="flex-direction:column;gap:8px;">
+        <button onclick="menuConfirm('restart')">Restart game</button>
+        <button onclick="menuConfirm('setup')">Back to start screen</button>
+        <button onclick="closeMenu()">Resume</button>
+      </div>
+    </div></div>`;
+  document.body.appendChild(d);
+}
+function menuConfirm(action) {
+  const label = action === 'restart' ? 'Restart with the same settings?' : 'Return to the start screen?';
+  document.getElementById('menuBody').innerHTML = `<p>${label}<br>Current game progress will be lost.</p>
+    <div class="btn-row" style="justify-content:center;gap:8px;">
+      <button onclick="menuDo('${action}')">Yes</button>
+      <button onclick="openMenu()">Cancel</button>
+    </div>`;
+}
+function menuDo(action) {
+  const s = { n: G.numPlayers, m: G.useMajors, d: G.difficulty, nd: G.noDup };
+  GAME_GEN++;
+  closeMenu();
+  if (action === 'restart') { newGame(s.n, s.m, s.d, s.nd); render(); advanceGameFlow(); }
+  else { G = null; render(); }
+}
+
 // ---------- Game state ----------
 let G = null;
 
-function newGame(numPlayers, useMajors, difficulty) {
+function newGame(numPlayers, useMajors, difficulty, noDup) {
   const cfg = PLAYER_CONFIG[numPlayers];
   const players = [];
   players.push({ id:0, name:'You', isHuman:true, vp:0, star:0, arrow:0, skull:0, arcana:[] });
@@ -360,12 +420,12 @@ function newGame(numPlayers, useMajors, difficulty) {
     players.push({ id:i, name:'AI ' + i, isHuman:false, vp:0, star:0, arrow:0, skull:0, arcana:[] });
   }
   G = {
-    numPlayers, useMajors, cfg, players,
+    numPlayers, useMajors, cfg, players, noDup: noDup || {},
     difficulty: difficulty || 'medium',
     dealerIndex: 0,
     roundNum: 0,
     handSize: cfg.start - 1, // will be incremented to cfg.start on first newHand()
-    maxHandSize: cfg.max,
+    maxHandSize: maxHandFor(numPlayers, noDup || {}),
     phase: 'setup',
     log: [],
     maDeck: useMajors ? buildMADeck(numPlayers) : [],
@@ -390,7 +450,7 @@ function newHand() {
     G.dealerIndex = candidates[Math.floor(Math.random() * candidates.length)].id;
   }
 
-  const deck = buildDeck(G.numPlayers);
+  const deck = buildDeck(G.numPlayers, G.noDup);
   G.players.forEach(p => { p.hand = []; p.bid = null; p.tricksWon = 0; p.handArrow = 0; p.handStar = 0; p.handSkull = 0; });
 
   // --- Phase 1: joker distribution ---
@@ -579,7 +639,7 @@ function maybeAdvanceBidding() {
   }
   const nextPlayer = G.bidOrder[G.bidTurnPtr];
   if (!G.players[nextPlayer].isHuman) {
-    setTimeout(() => {
+    gameTimeout(() => {
       const bid = aiChooseBid(nextPlayer);
       submitBid(nextPlayer, bid);
       render();
@@ -625,7 +685,7 @@ function advanceMADraft() {
   }
   const seat = G.maDraftOrder[G.maDraftIdx];
   if (!G.players[seat].isHuman) {
-    setTimeout(() => {
+    gameTimeout(() => {
       const pick = G.maAuctionTable[Math.floor(Math.random() * G.maAuctionTable.length)];
       maDraftPick(seat, pick.id);
     }, 500);
@@ -739,7 +799,7 @@ function playCard(playerIdx, cardId) {
   addLog(p.name + ' plays ' + cardLabel(card) + '.');
 
   if (G.currentTrick.length === G.numPlayers) {
-    setTimeout(resolveTrick, 700);
+    gameTimeout(resolveTrick, 700);
   } else {
     render();
     maybeAITurn();
@@ -747,7 +807,7 @@ function playCard(playerIdx, cardId) {
 }
 
 function cardLabel(c) {
-  if (c.type === 'wizard') return 'Wizard';
+  if (c.type === 'wizard') return 'Seer';
   if (c.type === 'jester') return 'Jester';
   if (c.type === 'skip') return '(skips this trick)';
   return c.face + ' of ' + c.suit;
@@ -834,7 +894,7 @@ function playSkipForHanged(seat) {
   G.currentTrick.push({ player: seat, card: skipCard });
   addLog(G.players[seat].name + ' skips this trick (Hanged Man).');
   if (G.currentTrick.length === G.numPlayers) {
-    setTimeout(resolveTrick, 700);
+    gameTimeout(resolveTrick, 700);
   } else {
     render();
     maybeAITurn();
@@ -882,6 +942,10 @@ function resolveTrick() {
       // Rank 9: both components apply together, at capture time.
       starDelta += c.eVP;
       skullDelta += c.skullVP;
+    } else if (c.cat === 'StarArrow') {
+      // Rank 2: both components apply together, at capture time.
+      starDelta += c.eVP;
+      arrowDelta += c.arrowVP;
     } else if (c.cat === 'Arrow') {
       arrowDelta += c.eVP;
     } else if (c.cat === 'Skull') {
@@ -915,7 +979,7 @@ function resolveTrick() {
   addLog(winP.name + ' wins the trick.');
   render(); // keep the completed trick visible (with winning highlight) briefly before clearing
 
-  setTimeout(() => {
+  gameTimeout(() => {
     G.currentTrick = [];
     G.ledSuit = null;
     G.wizardLedThisTrick = false;
@@ -955,7 +1019,7 @@ function maybeAITurn() {
   const turnIdx = (G.leadPlayer + G.currentTrick.length) % G.numPlayers;
   if (G.players[turnIdx].isHuman) return;
   const p = G.players[turnIdx];
-  setTimeout(() => {
+  gameTimeout(() => {
     if (G.useMajors && !p.maActivatedThisTrick && p.arcana.length && Math.random() < 0.25) {
       const card = p.arcana[Math.floor(Math.random() * p.arcana.length)];
       activateMA(turnIdx, card.id);
@@ -1048,17 +1112,20 @@ function scoreHand() {
     const bidVP = madeBid ? 50 : -5 * diff;
     p.vp += bidVP;
 
-    // Star / Skull score individually regardless of bid outcome or team status (assumption — flagged to Ben)
+    // Star scores individually regardless of bid outcome or team status.
+    // Radioactive (skull) scores individually ONLY if the player made their bid; on a miss it is voided.
+    const skullApplied = madeBid ? p.handSkull : 0;
+    p.skullVoided = madeBid ? 0 : p.handSkull;
     p.vp += p.handStar;
-    p.vp += p.handSkull;
+    p.vp += skullApplied;
     p.star += p.handStar;
-    p.skull += p.handSkull;
+    p.skull += skullApplied;
 
     p.madeBidThisHand = madeBid;
     p.arrowVoided = 0;
 
     // Stash breakdown for the hand-summary display
-    p.lastHand = { bidVP, starVP: p.handStar, skullVP: p.handSkull, arrowVP: 0, vpBefore: vpBefore[p.id] };
+    p.lastHand = { bidVP, starVP: p.handStar, skullVP: skullApplied, arrowVP: 0, vpBefore: vpBefore[p.id] };
   });
 
   // Arrow VP is team-gated: if AT LEAST ONE teammate made their bid, the whole team's
@@ -1088,7 +1155,7 @@ function scoreHand() {
 // ---------- Rendering ----------
 function render() {
   const app = document.getElementById('app');
-  if (!G || G.phase === 'setup') { app.innerHTML = renderSetup(); return; }
+  if (!G || G.phase === 'setup') { app.innerHTML = renderSetup(); updateDeckInfo(); return; }
   if (G.phase === 'gameEnd') { app.innerHTML = renderGameEnd(); return; }
   app.innerHTML = renderGame();
   if (G.phase === 'handSummary') renderHandSummaryModal();
@@ -1097,8 +1164,9 @@ function render() {
 function renderSetup() {
   return `
   <div class="panel">
-    <h1 class="title">Ben Wizard</h1>
-    <div class="subtitle">Bid the tricks. Master the trump. Wizards rule, Jesters fall.</div>
+    <h1 class="title">Ben Seer</h1>
+    <div class="subtitle">Bid the tricks. Master the trump. Seers rule, Jesters fall.</div>
+    <div style="font-size:12px;color:var(--text-dim);">Ben Seer™ · BZF™</div>
     <label for="numPlayers">Number of Players (3–10)</label>
     <select id="numPlayers">
       ${[3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n} players</option>`).join('')}
@@ -1113,17 +1181,34 @@ function renderSetup() {
       <input type="checkbox" id="useMajors">
       <label style="margin:0;" for="useMajors">Enable Major Arcana</label>
     </div>
+    <label>No Duplicates (use only one copy per suit)</label>
+    <div class="toggle-row" style="flex-wrap:wrap;gap:12px;">
+      ${DUP_RANKS.map(d => `<span style="white-space:nowrap;"><input type="checkbox" id="nodup${d.rank}"> <label style="margin:0;display:inline;" for="nodup${d.rank}">${d.label}</label></span>`).join('')}
+    </div>
+    <div id="deckInfo" style="font-size:12px;color:var(--text-dim);margin:6px 0;"></div>
     <div class="btn-row">
       <button onclick="startGame()">Start Game</button>
     </div>
   </div>`;
 }
 
+function readNoDup() {
+  const o = {};
+  DUP_RANKS.forEach(d => { const el = document.getElementById('nodup' + d.rank); if (el && el.checked) o[d.rank] = true; });
+  return o;
+}
+function updateDeckInfo() {
+  const el = document.getElementById('deckInfo'); if (!el) return;
+  const n = parseInt(document.getElementById('numPlayers').value, 10);
+  const nd = readNoDup();
+  el.textContent = suitTier(n) + ' suits · ' + deckSizeFor(n, nd) + ' cards · max hand ' + maxHandFor(n, nd) + ' (hands ' + PLAYER_CONFIG[n].start + '–' + maxHandFor(n, nd) + ')';
+}
+document.addEventListener('change', e => { if (e.target && (e.target.id === 'numPlayers' || /^nodup/.test(e.target.id))) updateDeckInfo(); });
 function startGame() {
   const n = parseInt(document.getElementById('numPlayers').value, 10);
   const useMajors = document.getElementById('useMajors').checked;
   const difficulty = document.getElementById('difficulty').value;
-  newGame(n, useMajors, difficulty);
+  newGame(n, useMajors, difficulty, readNoDup());
   render();
   advanceGameFlow();
 }
@@ -1131,7 +1216,7 @@ function startGame() {
 // Kicks off whatever the current phase needs (AI trump pick, AI bidding chain, AI play)
 function advanceGameFlow() {
   if (G.phase === 'trumpChoice' && G.dealerIndex !== 0) {
-    setTimeout(() => {
+    gameTimeout(() => {
       const suit = aiChooseTrump(G.dealerIndex);
       chooseTrump(suit);
     }, 500);
@@ -1146,8 +1231,7 @@ function aiChooseTrump(dealerIdx) {
   const p = G.players[dealerIdx];
   const counts = {};
   p.hand.forEach(c => { if (c.type === 'suit') counts[c.suit] = (counts[c.suit] || 0) + 1; });
-  const cfg = PLAYER_CONFIG[G.numPlayers];
-  const suits = SUIT_DEFS.slice(0, cfg.suits).map(s => s.name);
+  const suits = activeSuitDefs(G.numPlayers).map(s => s.name);
   let best = suits[0], bestCount = -1;
   suits.forEach(s => { if ((counts[s] || 0) > bestCount) { bestCount = counts[s] || 0; best = s; } });
   return best;
@@ -1160,7 +1244,7 @@ function renderGame() {
 
   let html = `<div class="panel">
     <div class="hud">
-      <div>Round ${G.roundNum} · ${G.handSize} cards · Trick ${G.trickNum + 1}/${G.handSize}</div>
+      <div><button onclick="openMenu()" style="padding:2px 10px;margin-right:8px;" aria-label="Menu">☰ Menu</button>Round ${G.roundNum} · ${G.handSize} cards · Trick ${G.trickNum + 1}/${G.handSize}</div>
       <div>${G.trumpSuit ? 'Trump: ' + suitIcon(G.trumpSuit) + ' ' + G.trumpSuit : 'No Trump'}</div>
     </div>
     <div class="table">
@@ -1261,14 +1345,14 @@ function suitIcon(name) {
 function vpSymbolHTML(c) {
   if (c.type === 'skip') return `<span style="opacity:0.3;">–</span>`;
   if (c.type === 'wizard') return `<span class="vp-arrow">▲</span>`;
-  if (c.type === 'jester') return `<span class="vp-star">★</span><span class="vp-skull">☠</span>`;
-  if (c.cat === 'StarSkull') return `<span class="vp-star">★</span><span class="vp-skull">☠</span>`;
+  if (c.type === 'jester') return `<span class="vp-star">★</span><span class="vp-skull">☢</span>`;
+  if (c.cat === 'StarSkull') return `<span class="vp-star">★</span><span class="vp-skull">☢</span>`;
+  if (c.cat === 'StarArrow') return `<span class="vp-star">★</span><span class="vp-arrow">▲</span>`;
   if (c.rank === 14) return `<span class="vp-arrow-neg">▼▼</span>`;
   if (c.cat === 'Star') return c.rank === 1 ? `<span class="vp-star">★★</span>` : `<span class="vp-star">★</span>`;
-  if (c.rank === 5) return `<span class="vp-arrow">▲▲</span>`;
-  if (c.rank === 12) return `<span class="vp-skull">☠☠</span>`;
+  if (c.rank === 12) return `<span class="vp-skull">☢☢</span>`;
   if (c.cat === 'Arrow') return `<span class="vp-arrow">▲</span>`;
-  if (c.cat === 'Skull') return `<span class="vp-skull">☠</span>`;
+  if (c.cat === 'Skull') return `<span class="vp-skull">☢</span>`;
   return `<span style="opacity:0.3;">–</span>`;
 }
 
@@ -1276,7 +1360,7 @@ function renderCardHTML(c, clickable, isLegal, isHumanTurn) {
   let cls = 'card';
   let topLabel, midIcon;
   if (c.type === 'skip') { topLabel = 'Skip'; midIcon = '—'; }
-  else if (c.type === 'wizard') { cls += ' wizard'; topLabel = 'Wiz'; midIcon = '✦'; }
+  else if (c.type === 'wizard') { cls += ' wizard'; topLabel = 'Seer'; midIcon = '✦'; }
   else if (c.type === 'jester') { cls += ' jester'; topLabel = 'Jest'; midIcon = '♦'; }
   else {
     topLabel = c.face;
@@ -1290,10 +1374,9 @@ function renderCardHTML(c, clickable, isLegal, isHumanTurn) {
 }
 
 function renderInlineTrumpBar() {
-  const cfg = PLAYER_CONFIG[G.numPlayers];
-  const suits = SUIT_DEFS.slice(0, cfg.suits);
+  const suits = activeSuitDefs(G.numPlayers);
   return `<div class="panel" style="padding:12px; margin:10px 0; display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-color:var(--gold);">
-    <strong>You turned up a Wizard — choose Trump:</strong>
+    <strong>You turned up a Seer — choose Trump:</strong>
     <div class="bid-choices" style="margin-top:0;">
       ${suits.map(s => `<button onclick="chooseTrump('${s.name}')">${s.icon} ${s.name}</button>`).join('')}
     </div>
@@ -1372,7 +1455,7 @@ function renderHandSummaryModal() {
       <td>${p.tricksWon}</td>
       <td class="${p.madeBidThisHand ? 'made-bid' : 'missed-bid'}">${p.madeBidThisHand ? 'Made' : 'Missed'}</td>
       <td class="vp-star">${Math.round(p.lastHand.starVP)}</td>
-      <td class="vp-skull">${Math.round(p.lastHand.skullVP)}</td>
+      <td class="vp-skull">${Math.round(p.lastHand.skullVP)}${p.skullVoided ? ` <span style="color:var(--red); font-size:11px;">(voided ${Math.round(p.skullVoided)})</span>` : ''}</td>
       <td class="vp-arrow">${Math.round(p.lastHand.arrowVP)}${p.arrowVoided ? ` <span style="color:var(--red); font-size:11px;">(voided ${Math.round(p.arrowVoided)})</span>` : ''}</td>
       <td class="${p.lastHand.bidVP >= 0 ? 'made-bid' : 'missed-bid'}">${p.lastHand.bidVP >= 0 ? '+' : ''}${p.lastHand.bidVP}</td>
       <td><strong>${p.lastHand.total >= 0 ? '+' : ''}${Math.round(p.lastHand.total)}</strong></td>
@@ -1382,7 +1465,7 @@ function renderHandSummaryModal() {
     <h3>Round ${G.roundNum} Results</h3>
     <div style="overflow-x:auto;">
     <table class="scoreboard">
-      <tr><th>Player</th><th>Team</th><th>Bid</th><th>Won</th><th>Result</th><th>★</th><th>☠</th><th>▲</th><th>Bid VP</th><th>Hand VP</th><th>Grand Total</th></tr>
+      <tr><th>Player</th><th>Team</th><th>Bid</th><th>Won</th><th>Result</th><th>★</th><th>☢</th><th>▲</th><th>Bid VP</th><th>Hand VP</th><th>Grand Total</th></tr>
       ${rows}
     </table>
     </div>
@@ -1413,5 +1496,6 @@ function renderGameEnd() {
 
 render();
 </script>
+<div style="text-align:center;font-size:11px;color:#777;padding:12px;">© 2026 Ruben Zurita Ojeda. All rights reserved. Ben Seer™ and BZF™ are trademarks of Ruben Zurita Ojeda.</div>
 </body>
 </html>
